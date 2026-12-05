@@ -1,0 +1,157 @@
+@page "/rides/new"
+@page "/rides/{Id:guid}/edit"
+@inject Db Db
+@inject AuthService Auth
+@inject NavigationManager Nav
+
+<PageTitle>@(Id is null ? "Plan a ride" : "Edit ride") · Ride Ledger</PageTitle>
+<section class="page narrow">
+    <p><a href="@(Id is null ? "" : $"rides/{Id}")">← Back</a></p>
+    <h1>@(Id is null ? "Plan a ride" : "Edit ride")</h1>
+
+    @if (!Auth.IsAdmin) { <p class="err">Only admins can plan rides.</p> }
+    else if (riders is null) { <p class="note">Loading…</p> }
+    else
+    {
+        <form class="panel" @onsubmit="SaveAsync" @onsubmit:preventDefault novalidate>
+            <label>Ride name <span class="opt">(optional)</span><input maxlength="80" placeholder="Monsoon run to the coast" @bind="name" /></label>
+            <div class="two">
+                <label>From<input maxlength="60" placeholder="Bengaluru" @bind="from" /></label>
+                <label>To<input maxlength="60" placeholder="Coorg" @bind="to" /></label>
+                <label>Start date<input type="date" @bind="start" /></label>
+                <label>End date<input type="date" @bind="end" /></label>
+            </div>
+
+            <fieldset class="fs">
+                <legend>Riders <span>@picked.Count picked</span></legend>
+                <input type="search" placeholder="Search the master list" aria-label="Search riders" @bind="search" @bind:event="oninput" />
+                <div class="pick">
+                    @if (!Pickable.Any())
+                    {
+                        <div class="none">@(riders.Count == 0 ? "The master list is empty. Add a new rider below." : $"No rider matches “{search}”.")</div>
+                    }
+                    @foreach (var r in Pickable)
+                    {
+                        <label>
+                            <input type="checkbox" checked="@picked.Contains(r.Id)" @onchange="e => Toggle(r.Id, (bool)e.Value!)" />
+                            <span><span class="nm">@r.Name</span><br /><span class="vh">@r.Vehicle · <span class="bg">@r.BloodGroup</span></span></span>
+                        </label>
+                    }
+                </div>
+                @if (addingRider)
+                {
+                    <div class="newr">
+                        <h3>New rider</h3>
+                        <RiderForm AllRiders="riders" SaveLabel="Save to master list and add" OnSaved="RiderAdded" OnCancel="() => addingRider = false" />
+                    </div>
+                }
+                else
+                {
+                    <div class="acts"><button class="btn sm ghost" type="button" @onclick="() => addingRider = true">+ Add a new rider</button></div>
+                }
+            </fieldset>
+
+            <label>Accountant
+                <select @bind="accountant">
+                    <option value="">@(picked.Count == 0 ? "Pick riders first" : "Choose one of this ride's riders")</option>
+                    @foreach (var r in riders.Where(r => picked.Contains(r.Id))) { <option value="@r.Id">@r.Name</option> }
+                </select>
+            </label>
+
+            @if (error is not null) { <p class="err">@error</p> }
+            <div class="acts">
+                <button class="btn warn" type="submit" disabled="@busy">@(Id is null ? "Create ride" : "Save changes")</button>
+                @if (Id is not null)
+                {
+                    @if (confirmDelete)
+                    {
+                        <button class="btn warn" type="button" @onclick="DeleteAsync">Yes, delete this ride</button>
+                        <button class="btn ghost" type="button" @onclick="() => confirmDelete = false">Keep it</button>
+                    }
+                    else
+                    {
+                        <button class="btn ghost" type="button" @onclick="() => confirmDelete = true">Delete ride</button>
+                    }
+                }
+            </div>
+        </form>
+    }
+</section>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private List<Rider>? riders;
+    private HashSet<Guid> picked = [];
+    private string name = "", from = "", to = "", search = "", accountant = "";
+    private DateOnly? start, end;
+    private bool addingRider, busy, confirmDelete;
+    private string? error;
+
+    private IEnumerable<Rider> Pickable => riders!.Where(r =>
+        search.Length == 0 || picked.Contains(r.Id) || (r.Name + " " + r.Vehicle).Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) return;
+        try
+        {
+            riders = await Db.GetAsync<Rider>("riders", "select=*&order=name");
+            if (Id is Guid id)
+            {
+                var ride = (await Db.GetAsync<Ride>("rides", $"id=eq.{id}&select=*,ride_riders(rider_id)")).FirstOrDefault();
+                if (ride is null) { error = "That ride no longer exists."; return; }
+                name = ride.Name ?? ""; from = ride.FromPlace; to = ride.ToPlace;
+                start = ride.StartDate; end = ride.EndDate;
+                picked = ride.RiderIds.ToHashSet();
+                accountant = ride.AccountantId?.ToString() ?? "";
+            }
+        }
+        catch (Exception ex) { error = ex.Message; riders ??= []; }
+    }
+
+    private void Toggle(Guid id, bool on)
+    {
+        if (on) picked.Add(id); else picked.Remove(id);
+        if (!picked.Contains(Guid.TryParse(accountant, out var a) ? a : Guid.Empty)) accountant = "";
+    }
+
+    private void RiderAdded(Rider r)
+    {
+        riders!.Add(r);
+        riders.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        picked.Add(r.Id);
+        addingRider = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        error = string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) ? "Enter both From and To."
+            : string.Equals(from.Trim(), to.Trim(), StringComparison.OrdinalIgnoreCase) ? "From and To are the same place. For a loop ride, name the turnaround point as To."
+            : start is null || end is null ? "Pick a start and end date."
+            : end < start ? "The end date is before the start date."
+            : picked.Count == 0 ? "Pick at least one rider."
+            : !Guid.TryParse(accountant, out var acc) || !picked.Contains(acc) ? "Choose an accountant from this ride's riders."
+            : null;
+        if (error is not null) return;
+
+        busy = true;
+        try
+        {
+            var id = await Db.RpcAsync<Guid>("save_ride", new
+            {
+                p_id = Id, p_name = name, p_from = from, p_to = to,
+                p_start = start, p_end = end, p_rider_ids = picked.ToArray(), p_accountant = Guid.Parse(accountant),
+            });
+            Nav.NavigateTo($"rides/{id}");
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try { await Db.DeleteAsync("rides", Id!.Value); Nav.NavigateTo(""); }
+        catch (Exception ex) { error = ex.Message; confirmDelete = false; }
+    }
+}

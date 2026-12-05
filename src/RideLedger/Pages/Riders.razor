@@ -1,0 +1,103 @@
+@page "/riders"
+@inject Db Db
+@inject AuthService Auth
+
+<PageTitle>Riders · Ride Ledger</PageTitle>
+<section class="page">
+    <h1>Master list</h1>
+    <p class="sub">
+        @if (Auth.IsAdmin) { <text>Every club rider, with the details you need on the road.</text> }
+        else { <text>You can see yourself and the riders you share a ride with.</text> }
+    </p>
+    @if (error is not null) { <p class="err">@error</p> }
+
+    <div class="cols">
+        <div>
+            @if (riders is null) { <p class="note">Loading riders…</p> }
+            else if (riders.Count == 0) { <div class="empty"><b>No riders yet</b>@(Auth.IsAdmin ? "Add the first one with the form." : "")</div> }
+            else
+            {
+                <input type="search" placeholder="Search by name or vehicle" aria-label="Search riders" @bind="search" @bind:event="oninput" />
+                <ul class="roster">
+                    @foreach (var r in Filtered)
+                    {
+                        var n = UpcomingCount(r.Id);
+                        <li>
+                            <div class="hd">
+                                <div>
+                                    <div class="nm">@r.Name <span class="bg">@r.BloodGroup</span></div>
+                                    <div class="note">@(n > 0 ? "On " + Fmt.Plural(n, "upcoming ride") : "Not on an upcoming ride")</div>
+                                </div>
+                                @if (Auth.IsAdmin)
+                                {
+                                    <div class="acts tight">
+                                        <button class="btn sm ghost" @onclick="() => editing = r">Edit</button>
+                                        @if (confirmDelete == r.Id)
+                                        {
+                                            <button class="btn sm warn" @onclick="() => DeleteAsync(r)">Yes, remove</button>
+                                            <button class="btn sm ghost" @onclick="() => confirmDelete = null">Keep</button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn sm ghost" @onclick="() => confirmDelete = r.Id">Remove</button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                            <dl>
+                                <dt>Vehicle</dt><dd>@r.Vehicle</dd>
+                                <dt>Intercom</dt><dd>@(r.Intercom ?? "—")</dd>
+                                <dt>Contact</dt><dd><a href="tel:@r.Phone">@r.Phone</a></dd>
+                                <dt>Emergency</dt><dd>@r.EmergencyPhone</dd>
+                            </dl>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+        @if (Auth.IsAdmin && riders is not null)
+        {
+            <aside class="panel">
+                <h2>@(editing is null ? "Add a rider" : "Edit " + editing.Name)</h2>
+                <RiderForm Existing="editing" AllRiders="riders" SaveLabel="@(editing is null ? "Add rider" : "Save changes")"
+                           OnSaved="SavedAsync" OnCancel="@(editing is null ? default : EventCallback.Factory.Create(this, () => editing = null))" />
+            </aside>
+        }
+    </div>
+</section>
+
+@code {
+    private List<Rider>? riders;
+    private List<Ride> rides = [];
+    private Rider? editing;
+    private Guid? confirmDelete;
+    private string search = "";
+    private string? error;
+
+    private IEnumerable<Rider> Filtered => riders!.Where(r =>
+        search.Length == 0 || (r.Name + " " + r.Vehicle).Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    private int UpcomingCount(Guid id) => rides.Count(r => r.Phase(Fmt.Today) != RidePhase.Past && r.RiderIds.Contains(id));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var rTask = Db.GetAsync<Rider>("riders", "select=*&order=name");
+            var rideTask = Db.GetAsync<Ride>("rides", "select=id,start_date,end_date,ride_riders(rider_id)");
+            riders = await rTask; rides = await rideTask;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SavedAsync(Rider _) { editing = null; await LoadAsync(); }
+
+    private async Task DeleteAsync(Rider r)
+    {
+        confirmDelete = null; error = null;
+        try { await Db.DeleteAsync("riders", r.Id); if (editing?.Id == r.Id) editing = null; await LoadAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+}

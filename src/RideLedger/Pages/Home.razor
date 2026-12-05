@@ -1,0 +1,87 @@
+@page "/"
+@inject Db Db
+@inject AuthService Auth
+
+<PageTitle>Ride Ledger</PageTitle>
+<section class="page">
+    <div class="hero">
+        <div>
+            <h1>Rides</h1>
+            <p class="sub">
+                @if (Auth.IsAdmin) { <text>You're an <b>admin</b>: plan rides, pick riders and assign accountants.</text> }
+                else { <text>Rides are planned by the club admin. Open a ride to see its rider sheet and expenses.</text> }
+            </p>
+            @if (Auth.IsAdmin) { <a class="btn warn" href="rides/new">Plan a ride</a> }
+        </div>
+        @if (rides is not null) { <NextRideTicket Ride="Next" AccountantName="@(Next is null ? null : NameOf(Next.AccountantId))" /> }
+    </div>
+
+    @if (error is not null) { <p class="err">@error</p> }
+
+    <div class="tabs" role="group" aria-label="Filter rides">
+        @foreach (var f in new[] { "Upcoming", "Past", "All" })
+        {
+            <button aria-pressed="@(filter == f ? "true" : "false")" @onclick="() => filter = f">@f</button>
+        }
+    </div>
+
+    @if (rides is null) { <div class="empty">Loading rides…</div> }
+    else if (!Shown.Any())
+    {
+        <div class="empty"><b>@(filter == "Past" ? "No past rides yet" : "No rides planned")</b>
+            @(Auth.IsAdmin && filter != "Past" ? "Create the first one with “Plan a ride”." : "Rides show up here once an admin adds them.")</div>
+    }
+    else
+    {
+        @foreach (var r in Shown)
+        {
+            var ph = r.Phase(Fmt.Today);
+            <a class="ride @ph.ToString().ToLowerInvariant()" href="rides/@r.Id">
+                <div class="bar"></div>
+                <div class="body">
+                    <div class="rt">@r.FromPlace <i aria-hidden="true">→</i> @r.ToPlace
+                        <span class="chip @ph.ToString().ToLowerInvariant()">@(ph switch { RidePhase.Live => "On the road", RidePhase.Upcoming => "Upcoming", _ => "Done" })</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(r.Name)) { <div class="name">@r.Name</div> }
+                    <div class="meta">
+                        <span>@Fmt.Long(r.StartDate) to @Fmt.Long(r.EndDate)</span>
+                        <span>@Fmt.Plural(r.Days, "day")</span>
+                        <span>@Fmt.Plural(r.RideRiders.Count, "rider")</span>
+                        <span>Accountant: <b>@NameOf(r.AccountantId)</b></span>
+                    </div>
+                </div>
+            </a>
+        }
+    }
+</section>
+
+@code {
+    private List<Ride>? rides;
+    private Dictionary<Guid, string> names = [];
+    private string filter = "Upcoming";
+    private string? error;
+
+    private Ride? Next => rides?.Where(r => r.EndDate >= Fmt.Today).OrderBy(r => r.StartDate).FirstOrDefault();
+
+    private IEnumerable<Ride> Shown => filter switch
+    {
+        "Upcoming" => rides!.Where(r => r.Phase(Fmt.Today) != RidePhase.Past).OrderBy(r => r.StartDate),
+        "Past" => rides!.Where(r => r.Phase(Fmt.Today) == RidePhase.Past).OrderByDescending(r => r.StartDate),
+        _ => rides!.OrderByDescending(r => r.StartDate),
+    };
+
+    // Members only get names of riders they share a ride with (row-level security).
+    private string NameOf(Guid? id) => id is Guid g && names.TryGetValue(g, out var n) ? n : id is null ? "Not assigned" : "A club rider";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var rideTask = Db.GetAsync<Ride>("rides", "select=*,ride_riders(rider_id)");
+            var riderTask = Db.GetAsync<Rider>("riders", "select=id,name");
+            rides = await rideTask;
+            names = (await riderTask).ToDictionary(r => r.Id, r => r.Name);
+        }
+        catch (Exception ex) { error = ex.Message; rides ??= []; }
+    }
+}

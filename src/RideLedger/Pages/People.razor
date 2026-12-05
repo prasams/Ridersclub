@@ -1,0 +1,84 @@
+@page "/people"
+@inject Db Db
+@inject AuthService Auth
+
+<PageTitle>People · Ride Ledger</PageTitle>
+<section class="page">
+    <h1>People</h1>
+    <p class="sub">Everyone who has signed up. Link each login to their rider on the master list: that is how the app knows who is on a ride and who is a ride's accountant. Make someone an admin only if they should plan rides and see every rider's details.</p>
+
+    @if (!Auth.IsAdmin) { <p class="err">Only admins can manage people.</p> }
+    else
+    {
+        @if (error is not null) { <p class="err">@error</p> }
+        @if (profiles is null) { <p class="note">Loading…</p> }
+        else
+        {
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Login</th><th>Role</th><th>Rider on the master list</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in profiles)
+                        {
+                            var self = p.Id == Auth.Session?.UserId;
+                            <tr>
+                                <td>@p.Email @if (self) { <span class="note">(you)</span> }</td>
+                                <td>
+                                    <select value="@p.Role" disabled="@self" aria-label="Role for @p.Email"
+                                            @onchange="e => UpdateAsync(p, new { role = (string)e.Value! })">
+                                        <option value="member">Member</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <select value="@(p.RiderId?.ToString() ?? "")" aria-label="Rider for @p.Email"
+                                            @onchange="e => UpdateAsync(p, new { rider_id = Guid.TryParse((string?)e.Value, out var g) ? g : (Guid?)null })">
+                                        <option value="">Not linked</option>
+                                        @foreach (var r in riders)
+                                        {
+                                            var taken = profiles.Any(o => o.Id != p.Id && o.RiderId == r.Id);
+                                            <option value="@r.Id" disabled="@taken">@r.Name@(taken ? " (linked to another login)" : "")</option>
+                                        }
+                                    </select>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="note">To stop someone signing in, delete their user in the Supabase dashboard under Authentication &gt; Users.</p>
+        }
+    }
+</section>
+
+@code {
+    private List<Profile>? profiles;
+    private List<Rider> riders = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var pTask = Db.GetAsync<Profile>("profiles", "select=*&order=email");
+            var rTask = Db.GetAsync<Rider>("riders", "select=id,name&order=name");
+            profiles = await pTask; riders = await rTask;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task UpdateAsync(Profile p, object change)
+    {
+        error = null;
+        try { await Db.UpdateAsync("profiles", p.Id, change); }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+        if (p.Id == Auth.Session?.UserId) await Auth.LoadProfileAsync();
+    }
+}

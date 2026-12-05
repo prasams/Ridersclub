@@ -1,0 +1,63 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthService Auth
+
+<header class="top band">
+    <div class="wrap bar-row">
+        <a class="brand" href="">Ride Ledger</a>
+        @if (Auth.SignedIn)
+        {
+            <nav aria-label="Main">
+                <NavLink href="" Match="NavLinkMatch.All">Rides</NavLink>
+                <NavLink href="riders">Riders</NavLink>
+                @if (Auth.IsAdmin)
+                {
+                    <NavLink href="people">People</NavLink>
+                }
+                <NavLink href="account">Account</NavLink>
+            </nav>
+        }
+    </div>
+</header>
+
+<main class="band">
+    <div class="wrap">
+        @if (!Auth.Initialized)
+        {
+            <p class="note pad">Loading…</p>
+        }
+        else if (Auth.PasswordRecovery)
+        {
+            <SetPassword />
+        }
+        else if (!Auth.SignedIn)
+        {
+            <Login />
+        }
+        else if (Auth.Profile is null)
+        {
+            <div class="empty"><b>Your account isn't set up yet</b>The database has no profile for you. Ask the club admin to check that the schema was installed.</div>
+        }
+        else
+        {
+            @Body
+        }
+    </div>
+</main>
+
+<div id="blazor-error-ui">
+    Something went wrong. <a href="" class="reload">Reload</a>
+    <span class="dismiss">✕</span>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthChanged;
+        await Auth.InitializeAsync();
+    }
+
+    private void OnAuthChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Auth.Changed -= OnAuthChanged;
+}

@@ -1,0 +1,43 @@
+<div class="ticket">
+    @if (Ride is null)
+    {
+        <div class="main">
+            <div class="kicker">Next ride</div>
+            <div class="town">No ride on the calendar</div>
+        </div>
+        <div class="stub"><div class="n">0</div><div class="u">rides ahead</div></div>
+    }
+    else
+    {
+        var live = Ride.Phase(Fmt.Today) == RidePhase.Live;
+        var until = Ride.StartDate.DayNumber - Fmt.Today.DayNumber;
+        <a class="main" href="rides/@Ride.Id">
+            <div class="kicker">@(live ? "On the road now" : "Next ride")@(string.IsNullOrEmpty(Ride.Name) ? "" : " · " + Ride.Name)</div>
+            <div class="route">
+                <div class="town"><span class="pin"></span>@Ride.FromPlace</div>
+                <div class="road"></div>
+                <div class="town"><span class="pin end"></span>@Ride.ToPlace</div>
+            </div>
+            <div class="meta">
+                <span><b>@Fmt.Short(Ride.StartDate)</b> to <b>@Fmt.Short(Ride.EndDate)</b></span>
+                <span>@Fmt.Plural(Ride.RideRiders.Count, "rider")</span>
+                <span>Accountant: <b>@AccountantName</b></span>
+            </div>
+        </a>
+        <div class="stub">
+            @if (live)
+            {
+                <div class="n">Day @(Fmt.Today.DayNumber - Ride.StartDate.DayNumber + 1)</div><div class="u">of @Ride.Days</div>
+            }
+            else
+            {
+                <div class="n">@until</div><div class="u">@(until == 1 ? "day to go" : "days to go")</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Ride? Ride { get; set; }
+    [Parameter] public string? AccountantName { get; set; }
+}

@@ -1,0 +1,191 @@
+@page "/rides/{Id:guid}"
+@inject Db Db
+@inject AuthService Auth
+
+<PageTitle>@(ride is null ? "Ride" : $"{ride.FromPlace} → {ride.ToPlace}") · Ride Ledger</PageTitle>
+<section class="page">
+    <p><a href="">← All rides</a></p>
+    @if (error is not null) { <p class="err">@error</p> }
+    @if (ride is null) { if (error is null) { <p class="note">Loading…</p> } }
+    else
+    {
+        var ph = ride.Phase(Fmt.Today);
+        <h1 class="rt big">@ride.FromPlace <i aria-hidden="true">→</i> @ride.ToPlace
+            <span class="chip @ph.ToString().ToLowerInvariant()">@(ph switch { RidePhase.Live => "On the road", RidePhase.Upcoming => "Upcoming", _ => "Done" })</span>
+        </h1>
+        @if (!string.IsNullOrEmpty(ride.Name)) { <div class="name">@ride.Name</div> }
+        <div class="meta">
+            <span>@Fmt.Long(ride.StartDate) to @Fmt.Long(ride.EndDate)</span>
+            <span>@Fmt.Plural(ride.Days, "day")</span>
+            <span>Accountant: <b>@NameOf(ride.AccountantId)</b></span>
+        </div>
+        @if (Auth.IsAdmin) { <div class="acts"><a class="btn sm ghost" href="rides/@ride.Id/edit">Edit ride</a></div> }
+
+        <h2>Rider sheet</h2>
+        @if (!CanSeeDetails)
+        {
+            <p class="note">Only riders on this ride (and admins) can see its rider sheet and expenses. @(Auth.Profile?.RiderId is null ? "Your login isn't linked to a rider yet: ask the club admin." : "")</p>
+        }
+        else
+        {
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Rider</th><th>Vehicle</th><th>Blood</th><th>Contact</th><th>Emergency</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in Sheet)
+                        {
+                            <tr>
+                                <td>@m.Name @if (m.Id == ride.AccountantId) { <span class="chip acct">Accountant</span> }
+                                    @if (!string.IsNullOrEmpty(m.Intercom)) { <div class="note">@m.Intercom</div> }</td>
+                                <td>@m.Vehicle</td>
+                                <td class="bg">@m.BloodGroup</td>
+                                <td class="nw"><a href="tel:@m.Phone">@m.Phone</a></td>
+                                <td>@m.EmergencyPhone</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <h2>Expenses <span class="total">@Fmt.Money(expenses.Sum(e => e.Amount))</span></h2>
+            @if (expenses.Count > 0)
+            {
+                var perRider = ride.RideRiders.Count == 0 ? 0 : expenses.Sum(e => e.Amount) / ride.RideRiders.Count;
+                <div class="cats">
+                    @foreach (var g in expenses.GroupBy(e => e.Category).OrderByDescending(g => g.Sum(e => e.Amount)))
+                    {
+                        <span class="chip">@g.Key: @Fmt.Money(g.Sum(e => e.Amount))</span>
+                    }
+                </div>
+                <p class="note">@Fmt.Money(Math.Round(perRider, 2)) per rider if split equally across @Fmt.Plural(ride.RideRiders.Count, "rider").</p>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Date</th><th>Category</th><th>What</th><th>Paid by</th><th class="num">Amount</th>@if (CanEditExpenses) { <th></th> }</tr></thead>
+                        <tbody>
+                            @foreach (var e in expenses)
+                            {
+                                <tr>
+                                    <td class="nw">@Fmt.Short(e.SpentOn)</td>
+                                    <td>@e.Category</td>
+                                    <td>@e.Description</td>
+                                    <td>@(e.PaidBy is null ? "" : NameOf(e.PaidBy))</td>
+                                    <td class="num">@Fmt.Money(e.Amount)</td>
+                                    @if (CanEditExpenses)
+                                    {
+                                        <td class="nw">
+                                            @if (confirmDelete == e.Id)
+                                            {
+                                                <button class="link" @onclick="() => DeleteExpenseAsync(e)">Delete</button>
+                                                <button class="link" @onclick="() => confirmDelete = null">Keep</button>
+                                            }
+                                            else { <button class="link" @onclick="() => confirmDelete = e.Id">Remove</button> }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <p class="note">Nothing logged yet.@(CanEditExpenses ? "" : " The accountant records spending here.")</p>
+            }
+
+            @if (CanEditExpenses)
+            {
+                <form class="panel" @onsubmit="AddExpenseAsync" @onsubmit:preventDefault novalidate>
+                    <h3>Log an expense</h3>
+                    <div class="two">
+                        <label>Date<input type="date" @bind="newDate" /></label>
+                        <label>Category
+                            <select @bind="newCategory">
+                                <option value="">Choose</option>
+                                @foreach (var c in Lookups.ExpenseCategories) { <option value="@c">@c</option> }
+                            </select>
+                        </label>
+                        <label>Amount (₹)<input type="number" min="0" step="0.01" inputmode="decimal" @bind="newAmount" /></label>
+                        <label>Paid by <span class="opt">(optional)</span>
+                            <select @bind="newPaidBy">
+                                <option value="">Club kitty</option>
+                                @foreach (var m in Sheet) { <option value="@m.Id">@m.Name</option> }
+                            </select>
+                        </label>
+                        <label class="full">What for <span class="opt">(optional)</span><input maxlength="200" placeholder="Fuel top-up at Hunsur" @bind="newDescription" /></label>
+                    </div>
+                    @if (formError is not null) { <p class="err">@formError</p> }
+                    <div class="acts"><button class="btn warn" type="submit" disabled="@busy">Add expense</button></div>
+                </form>
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Ride? ride;
+    private List<Rider> riders = [];
+    private List<Expense> expenses = [];
+    private string? error, formError;
+    private bool busy;
+    private Guid? confirmDelete;
+
+    private DateOnly? newDate;
+    private string newCategory = "", newDescription = "", newPaidBy = "";
+    private decimal? newAmount;
+
+    private bool OnRide => Auth.Profile?.RiderId is Guid me && ride!.RiderIds.Contains(me);
+    private bool CanSeeDetails => Auth.IsAdmin || OnRide;
+    private bool CanEditExpenses => Auth.IsAdmin || (Auth.Profile?.RiderId is Guid me && ride!.AccountantId == me);
+    private IEnumerable<Rider> Sheet => riders.Where(r => ride!.RiderIds.Contains(r.Id)).OrderBy(r => r.Name);
+    private string NameOf(Guid? id) => riders.FirstOrDefault(r => r.Id == id)?.Name ?? (id is null ? "Not assigned" : "A club rider");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        try
+        {
+            ride = (await Db.GetAsync<Ride>("rides", $"id=eq.{Id}&select=*,ride_riders(rider_id)")).FirstOrDefault();
+            if (ride is null) { error = "That ride doesn't exist, or it was deleted."; return; }
+            riders = await Db.GetAsync<Rider>("riders", "select=*&order=name");
+            await LoadExpensesAsync();
+            newDate ??= ride.Phase(Fmt.Today) == RidePhase.Live ? Fmt.Today : ride.StartDate;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task LoadExpensesAsync() =>
+        expenses = await Db.GetAsync<Expense>("expenses", $"ride_id=eq.{Id}&select=*&order=spent_on,created_at");
+
+    private async Task AddExpenseAsync()
+    {
+        formError = newDate is null ? "Pick the date."
+            : string.IsNullOrEmpty(newCategory) ? "Choose a category."
+            : newAmount is not > 0 ? "Enter the amount."
+            : null;
+        if (formError is not null) return;
+
+        busy = true;
+        try
+        {
+            await Db.InsertAsync<Expense>("expenses", new
+            {
+                ride_id = Id, spent_on = newDate, category = newCategory, amount = newAmount,
+                description = string.IsNullOrWhiteSpace(newDescription) ? null : newDescription.Trim(),
+                paid_by = Guid.TryParse(newPaidBy, out var p) ? p : (Guid?)null,
+            });
+            newAmount = null; newDescription = ""; newCategory = "";
+            await LoadExpensesAsync();
+        }
+        catch (Exception ex) { formError = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteExpenseAsync(Expense e)
+    {
+        confirmDelete = null;
+        try { await Db.DeleteAsync("expenses", e.Id); await LoadExpensesAsync(); }
+        catch (Exception ex) { formError = ex.Message; }
+    }
+}

@@ -1,0 +1,91 @@
+@inject Db Db
+
+<div class="rider-form">
+    <div class="two">
+        <label class="full">Rider name<input maxlength="60" placeholder="Priya Nair" @bind="m.Name" /></label>
+        <label class="full">Vehicle details<input maxlength="80" placeholder="Royal Enfield Himalayan 450, KA 01 AB 1234" @bind="m.Vehicle" /></label>
+        <label>Intercom make <span class="opt">(optional)</span><input maxlength="40" placeholder="Cardo Packtalk Edge" @bind="m.Intercom" /></label>
+        <label>Blood group
+            <select @bind="m.BloodGroup">
+                <option value="">Choose</option>
+                @foreach (var b in Lookups.BloodGroups) { <option value="@b">@b</option> }
+            </select>
+        </label>
+        <label>Contact no.<input maxlength="20" inputmode="tel" placeholder="98450 55501" @bind="m.Phone" /></label>
+        <label>Emergency contact no.<input maxlength="60" placeholder="Ravi 98450 55502" @bind="m.EmergencyPhone" /></label>
+    </div>
+    @if (error is not null) { <p class="err">@error</p> }
+    <div class="acts">
+        <button class="btn sm" type="button" disabled="@busy" @onclick="SaveAsync">@SaveLabel</button>
+        @if (OnCancel.HasDelegate) { <button class="btn sm ghost" type="button" @onclick="OnCancel">Cancel</button> }
+    </div>
+</div>
+
+@code {
+    /// <summary>The rider to edit, or null to add a new one.</summary>
+    [Parameter] public Rider? Existing { get; set; }
+    [Parameter] public IReadOnlyList<Rider> AllRiders { get; set; } = [];
+    [Parameter] public string SaveLabel { get; set; } = "Save rider";
+    [Parameter] public EventCallback<Rider> OnSaved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Rider m = new();
+    private Guid? loadedFor;
+    private bool initialized;
+    private string? error;
+    private bool busy;
+
+    protected override void OnParametersSet()
+    {
+        if (initialized && Existing?.Id == loadedFor) return;
+        initialized = true;
+        loadedFor = Existing?.Id;
+        m = Existing is null ? new() : new()
+        {
+            Id = Existing.Id, Name = Existing.Name, Vehicle = Existing.Vehicle, Intercom = Existing.Intercom,
+            BloodGroup = Existing.BloodGroup, Phone = Existing.Phone, EmergencyPhone = Existing.EmergencyPhone,
+        };
+        error = null;
+    }
+
+    private string? Check()
+    {
+        if (string.IsNullOrWhiteSpace(m.Name)) return "Enter the rider's name.";
+        if (AllRiders.Any(r => r.Id != m.Id && string.Equals(r.Name.Trim(), m.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return $"{m.Name.Trim()} is already on the master list.";
+        if (string.IsNullOrWhiteSpace(m.Vehicle)) return "Add the vehicle details.";
+        if (string.IsNullOrEmpty(m.BloodGroup)) return "Choose a blood group (pick Unknown if they don't know).";
+        if (Fmt.Digits(m.Phone) < 7) return "Enter a contact number.";
+        if (Fmt.Digits(m.EmergencyPhone) < 7) return "Enter an emergency contact number.";
+        if (new string(m.Phone.Where(char.IsDigit).ToArray()) == new string(m.EmergencyPhone.Where(char.IsDigit).ToArray()))
+            return "The emergency contact should be someone else's number.";
+        return null;
+    }
+
+    private async Task SaveAsync()
+    {
+        error = Check();
+        if (error is not null) return;
+        var row = new
+        {
+            name = m.Name.Trim(), vehicle = m.Vehicle.Trim(),
+            intercom = string.IsNullOrWhiteSpace(m.Intercom) ? null : m.Intercom.Trim(),
+            blood_group = m.BloodGroup, phone = m.Phone.Trim(), emergency_phone = m.EmergencyPhone.Trim(),
+        };
+        busy = true;
+        try
+        {
+            Rider saved;
+            if (Existing is null) saved = await Db.InsertAsync<Rider>("riders", row);
+            else
+            {
+                await Db.UpdateAsync("riders", Existing.Id, new { row.name, row.vehicle, row.intercom, row.blood_group, row.phone, row.emergency_phone, updated_at = DateTime.UtcNow });
+                saved = m;
+            }
+            m = new(); initialized = false;
+            await OnSaved.InvokeAsync(saved);
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

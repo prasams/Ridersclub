@@ -1,0 +1,14 @@
+@page "/account"
+@inject AuthService Auth
+
+<PageTitle>Account · Ride Ledger</PageTitle>
+<section class="page narrow">
+    <h1>Account</h1>
+    <p>Signed in as <b>@Auth.Session?.Email</b>, @(Auth.IsAdmin ? "club admin" : "member").</p>
+    @if (Auth.Profile?.RiderId is null)
+    {
+        <p class="note">Your login isn't linked to a rider on the master list yet, so you can't see rider sheets or expenses. Ask the club admin to link you on the People page.</p>
+    }
+    <SetPassword />
+    <div class="acts"><button class="btn ghost" @onclick="Auth.SignOutAsync">Sign out</button></div>
+</section>

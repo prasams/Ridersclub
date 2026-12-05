@@ -1,0 +1,65 @@
+@inject AuthService Auth
+
+<section class="auth">
+    <h1>@(mode switch { Mode.SignUp => "Create your login", Mode.Reset => "Reset your password", _ => "Sign in" })</h1>
+    <p class="sub">Ride Ledger keeps riders' phone numbers and blood groups, so everyone signs in. The first person to sign up becomes the club admin.</p>
+
+    <form class="panel" @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+        <label>Email<input type="email" autocomplete="email" @bind="email" /></label>
+        @if (mode != Mode.Reset)
+        {
+            <label>Password<input type="password" autocomplete="@(mode == Mode.SignUp ? "new-password" : "current-password")" @bind="password" /></label>
+        }
+        @if (error is not null) { <p class="err">@error</p> }
+        @if (info is not null) { <p class="ok">@info</p> }
+        <div class="acts">
+            <button class="btn warn" type="submit" disabled="@busy">
+                @(mode switch { Mode.SignUp => "Sign up", Mode.Reset => "Email me a reset link", _ => "Sign in" })
+            </button>
+        </div>
+        <div class="acts small">
+            @if (mode != Mode.SignIn) { <button type="button" class="link" @onclick="() => Switch(Mode.SignIn)">I have a login</button> }
+            @if (mode != Mode.SignUp) { <button type="button" class="link" @onclick="() => Switch(Mode.SignUp)">Create a login</button> }
+            @if (mode != Mode.Reset) { <button type="button" class="link" @onclick="() => Switch(Mode.Reset)">Forgot password?</button> }
+        </div>
+    </form>
+</section>
+
+@code {
+    private enum Mode { SignIn, SignUp, Reset }
+    private Mode mode = Mode.SignIn;
+    private string email = "", password = "";
+    private string? error, info;
+    private bool busy;
+
+    private void Switch(Mode m) { mode = m; error = info = null; }
+
+    private async Task SubmitAsync()
+    {
+        error = info = null;
+        email = email.Trim();
+        if (!email.Contains('@')) { error = "Enter your email address."; return; }
+        if (mode != Mode.Reset && password.Length < 8) { error = "Passwords need at least 8 characters."; return; }
+
+        busy = true;
+        try
+        {
+            switch (mode)
+            {
+                case Mode.SignIn:
+                    await Auth.SignInAsync(email, password);
+                    break;
+                case Mode.SignUp:
+                    if (!await Auth.SignUpAsync(email, password))
+                        info = "Check your email and open the confirmation link to finish signing up.";
+                    break;
+                case Mode.Reset:
+                    await Auth.SendPasswordResetAsync(email);
+                    info = "If that email has a login, a reset link is on its way.";
+                    break;
+            }
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}
