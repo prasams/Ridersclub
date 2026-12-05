@@ -15,10 +15,16 @@ create table if not exists public.riders (
   blood_group      text not null check (blood_group in ('A+','A-','B+','B-','AB+','AB-','O+','O-','Unknown')),
   phone            text not null check (length(phone) <= 20),
   emergency_phone  text not null check (length(emergency_phone) <= 60),
+  email            text check (email is null or email like '%_@_%'),
+  club_role        text not null default 'member' check (club_role in ('member','admin')),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
 create unique index if not exists riders_name_unique on public.riders (lower(name));
+-- Columns added after the first release (no-ops on a fresh install).
+alter table public.riders add column if not exists email text check (email is null or email like '%_@_%');
+alter table public.riders add column if not exists club_role text not null default 'member' check (club_role in ('member','admin'));
+create unique index if not exists riders_email_unique on public.riders (lower(email)) where email is not null;
 
 -- One row per signed-in person. role decides what they can do.
 --   admin  : plans rides, manages the master list and people
@@ -109,15 +115,33 @@ create constraint trigger ride_riders_accountant_check
   for each row execute function public.check_accountant_ride_riders();
 
 -- ---------------------------------------------------------------------------
--- Profiles are created automatically at sign-up. The very first person to
--- sign up becomes the admin; everyone after that starts as a member.
+-- Logins and riders.
+-- A profile is created for every sign-up. The very first person becomes the
+-- admin. Once someone has confirmed their email, their login is linked to the
+-- rider on the master list with the same email, and they get that rider's
+-- club role (member or admin). Admins can also link logins by hand on the
+-- People page. A linked login and its rider always share the same role.
 -- ---------------------------------------------------------------------------
+create or replace function public.link_rider_for(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update profiles p set rider_id = r.id
+  from riders r, auth.users u
+  where p.id = p_user and u.id = p_user
+    and u.email_confirmed_at is not null
+    and p.rider_id is null
+    and r.email is not null and lower(r.email) = lower(u.email)
+    and not exists (select 1 from profiles o where o.rider_id = r.id);
+end $$;
+revoke all on function public.link_rider_for(uuid) from public, anon, authenticated;
+
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles (id, email, role)
   values (new.id, new.email,
           case when exists (select 1 from public.profiles where role = 'admin') then 'member' else 'admin' end);
+  perform public.link_rider_for(new.id);
   return new;
 end $$;
 
@@ -125,6 +149,70 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+create or replace function public.handle_user_confirmed() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.profiles set email = new.email where id = new.id and email is distinct from new.email;
+  perform public.link_rider_for(new.id);
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_confirmed on auth.users;
+create trigger on_auth_user_confirmed
+  after update of email_confirmed_at, email on auth.users
+  for each row execute function public.handle_user_confirmed();
+
+-- When a login is linked to an admin rider, the login becomes an admin.
+create or replace function public.profile_take_rider_role() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.rider_id is not null and new.rider_id is distinct from old.rider_id
+     and exists (select 1 from riders where id = new.rider_id and club_role = 'admin') then
+    new.role := 'admin';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists profiles_take_rider_role on public.profiles;
+create trigger profiles_take_rider_role
+  before update of rider_id on public.profiles
+  for each row execute function public.profile_take_rider_role();
+
+-- A login's role is copied to its rider ...
+create or replace function public.profile_sync_rider() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.rider_id is not null then
+    update riders set club_role = new.role where id = new.rider_id and club_role is distinct from new.role;
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists profiles_sync_rider on public.profiles;
+create trigger profiles_sync_rider
+  after update of role, rider_id on public.profiles
+  for each row execute function public.profile_sync_rider();
+
+-- ... and a rider's club role to its login. Adding or changing a rider's
+-- email links a confirmed login with that email.
+create or replace function public.rider_sync_profile() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p uuid;
+begin
+  update profiles set role = new.club_role where rider_id = new.id and role is distinct from new.club_role;
+  if new.email is not null and (tg_op = 'INSERT' or new.email is distinct from old.email) then
+    for p in select id from profiles where lower(email) = lower(new.email) and rider_id is null loop
+      perform link_rider_for(p);
+    end loop;
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists riders_sync_profile on public.riders;
+create trigger riders_sync_profile
+  after insert or update of club_role, email on public.riders
+  for each row execute function public.rider_sync_profile();
 
 -- Keep at least one admin, so the club can never lock itself out.
 create or replace function public.keep_one_admin() returns trigger

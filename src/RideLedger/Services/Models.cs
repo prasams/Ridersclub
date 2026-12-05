@@ -18,6 +18,12 @@ public class Rider
     public string BloodGroup { get; set; } = "";
     public string Phone { get; set; } = "";
     public string EmergencyPhone { get; set; } = "";
+    /// <summary>Optional. When someone signs up with this email, their login is linked to this rider.</summary>
+    public string? Email { get; set; }
+    /// <summary>member or admin. A linked login always has the same role.</summary>
+    public string ClubRole { get; set; } = "member";
+
+    public bool IsAdmin => ClubRole == "admin";
 }
 
 public class RideRiderRef

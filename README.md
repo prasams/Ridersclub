@@ -17,12 +17,12 @@ Live site (once Pages is on): https://prasams.github.io/Ridersclub/
 | Log, change or delete the ride's expenses | ✓ | – | ✓ | – |
 | Plan rides, edit the master list, manage people | ✓ | – | – | – |
 
-The first person to sign up becomes the admin. Everyone else starts as a member, and an admin links their login to their rider on the **People** page. That link is how the app knows who is on a ride and who is its accountant.
+The first person to sign up becomes the admin. To add more admins, tick **Club admin** on a rider and give their email: when that person signs up with the same email and confirms it, their login is linked to the rider and gets the admin role. Everyone else starts as a member. Logins are linked to riders by matching email, or by hand on the **People** page; that link is how the app knows who is on a ride and who is its accountant.
 
 ## One-time setup
 
-1. **Database.** In the Supabase dashboard open *SQL Editor > New query*, paste all of [`supabase/schema.sql`](supabase/schema.sql) and press *Run*. It is safe to run again after changes.
-2. **Auth redirect.** In *Authentication > URL Configuration* set *Site URL* to `https://prasams.github.io/Ridersclub/` and add the same address under *Redirect URLs*. Sign-up confirmations and password resets link back there.
+1. **Database.** In the Supabase dashboard open *SQL Editor > New query*, paste all of [`supabase/schema.sql`](supabase/schema.sql) and press *Run*. It is safe to run again: after pulling a new version, run the whole file again to upgrade.
+2. **Auth redirect.** In *Authentication > URL Configuration* set *Site URL* to `https://prasams.github.io/Ridersclub/` and add `https://prasams.github.io/Ridersclub/**` under *Redirect URLs*. Sign-up confirmations and password resets link back there; if emails point at `localhost:3000`, this step was missed (that is Supabase's default).
 3. **GitHub Pages.** Free GitHub accounts can only publish Pages from a **public** repository (a private one needs GitHub Pro). Make the repo public under *Settings > General > Danger Zone*, then under *Settings > Pages* set *Source* to **GitHub Actions**. Every push to `main` then builds and deploys the site. Nothing secret is in the repo: the Supabase publishable key is meant to be public, and the database rules are what protect the data.
 4. **First login.** Open the site, choose *Create a login*, confirm the email, and you are the admin. Add riders, then ask club members to sign up and link each one on *People*.
 5. **Optional:** once everyone has joined, turn off *Allow new users to sign up* in *Authentication > Sign In / Providers* so strangers can't create logins.

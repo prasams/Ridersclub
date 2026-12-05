@@ -121,6 +121,7 @@ public class AuthService(HttpClient http, SupabaseOptions options, IJSRuntime js
         if (Session is null) { Profile = null; return; }
         var rows = await SendAsync<List<Profile>>(HttpMethod.Get, $"rest/v1/profiles?id=eq.{Session.UserId}&select=*", null, await GetAccessTokenAsync());
         Profile = rows.FirstOrDefault();
+        Changed?.Invoke();
     }
 
     /// <summary>The current access token, refreshed first if it is about to expire.</summary>

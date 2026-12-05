@@ -83,6 +83,8 @@ td.nw{white-space:nowrap}
 .fs legend{font-weight:600;font-size:14px;padding:0;margin-bottom:6px;display:flex;justify-content:space-between;width:100%}
 .fs legend span{font-weight:400;color:var(--mute)}
 label{display:block;font-weight:600;font-size:14px;margin-bottom:12px}
+label.check{display:flex;gap:10px;align-items:center;font-weight:600}
+label.check input{width:20px;height:20px;min-height:0;margin:0;flex:none;accent-color:var(--orange)}
 label .opt{font-weight:400;color:var(--mute)}
 input,select{display:block;width:100%;margin-top:4px;font:16px Barlow,sans-serif;padding:10px 12px;border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}

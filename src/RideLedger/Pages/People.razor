@@ -5,7 +5,7 @@
 <PageTitle>People · Ride Ledger</PageTitle>
 <section class="page">
     <h1>People</h1>
-    <p class="sub">Everyone who has signed up. Link each login to their rider on the master list: that is how the app knows who is on a ride and who is a ride's accountant. Make someone an admin only if they should plan rides and see every rider's details.</p>
+    <p class="sub">Everyone who has signed up. A login is linked to its rider automatically when the rider's email on the master list matches the address they signed up with; you can also link by hand here. The link is how the app knows who is on a ride and who is a ride's accountant. A linked login and its rider always share the same role, so you can make someone an admin here or with the Club admin box on the rider form.</p>
 
     @if (!Auth.IsAdmin) { <p class="err">Only admins can manage people.</p> }
     else

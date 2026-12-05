@@ -25,7 +25,7 @@
                         <li>
                             <div class="hd">
                                 <div>
-                                    <div class="nm">@r.Name <span class="bg">@r.BloodGroup</span></div>
+                                    <div class="nm">@r.Name <span class="bg">@r.BloodGroup</span> @if (r.IsAdmin) { <span class="chip acct">Admin</span> }</div>
                                     <div class="note">@(n > 0 ? "On " + Fmt.Plural(n, "upcoming ride") : "Not on an upcoming ride")</div>
                                 </div>
                                 @if (Auth.IsAdmin)
@@ -49,6 +49,7 @@
                                 <dt>Intercom</dt><dd>@(r.Intercom ?? "—")</dd>
                                 <dt>Contact</dt><dd><a href="tel:@r.Phone">@r.Phone</a></dd>
                                 <dt>Emergency</dt><dd>@r.EmergencyPhone</dd>
+                                @if (!string.IsNullOrEmpty(r.Email)) { <dt>Email</dt><dd>@r.Email</dd> }
                             </dl>
                         </li>
                     }
@@ -92,7 +93,13 @@
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task SavedAsync(Rider _) { editing = null; await LoadAsync(); }
+    private async Task SavedAsync(Rider r)
+    {
+        editing = null;
+        await LoadAsync();
+        // Changing your own rider's role changes your login's role too.
+        if (r.Id == Auth.Profile?.RiderId) await Auth.LoadProfileAsync();
+    }
 
     private async Task DeleteAsync(Rider r)
     {

@@ -13,6 +13,8 @@
         </label>
         <label>Contact no.<input maxlength="20" inputmode="tel" placeholder="98450 55501" @bind="m.Phone" /></label>
         <label>Emergency contact no.<input maxlength="60" placeholder="Ravi 98450 55502" @bind="m.EmergencyPhone" /></label>
+        <label class="full">Email <span class="opt">(optional: the address they sign in with)</span><input type="email" maxlength="120" placeholder="priya@example.com" @bind="m.Email" /></label>
+        <label class="full check"><input type="checkbox" @bind="admin" /> Club admin <span class="opt">(can plan rides, edit the master list and see every rider's details)</span></label>
     </div>
     @if (error is not null) { <p class="err">@error</p> }
     <div class="acts">
@@ -33,7 +35,7 @@
     private Guid? loadedFor;
     private bool initialized;
     private string? error;
-    private bool busy;
+    private bool busy, admin;
 
     protected override void OnParametersSet()
     {
@@ -44,7 +46,9 @@
         {
             Id = Existing.Id, Name = Existing.Name, Vehicle = Existing.Vehicle, Intercom = Existing.Intercom,
             BloodGroup = Existing.BloodGroup, Phone = Existing.Phone, EmergencyPhone = Existing.EmergencyPhone,
+            Email = Existing.Email, ClubRole = Existing.ClubRole,
         };
+        admin = m.IsAdmin;
         error = null;
     }
 
@@ -53,6 +57,11 @@
         if (string.IsNullOrWhiteSpace(m.Name)) return "Enter the rider's name.";
         if (AllRiders.Any(r => r.Id != m.Id && string.Equals(r.Name.Trim(), m.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
             return $"{m.Name.Trim()} is already on the master list.";
+        var email = m.Email?.Trim() ?? "";
+        if (email.Length > 0 && (!email.Contains('@') || email.StartsWith('@') || email.EndsWith('@'))) return "That email doesn't look right.";
+        if (email.Length > 0 && AllRiders.Any(r => r.Id != m.Id && string.Equals(r.Email, email, StringComparison.OrdinalIgnoreCase)))
+            return "Another rider already has that email.";
+        if (admin && email.Length == 0) return "Add the email this admin will sign in with.";
         if (string.IsNullOrWhiteSpace(m.Vehicle)) return "Add the vehicle details.";
         if (string.IsNullOrEmpty(m.BloodGroup)) return "Choose a blood group (pick Unknown if they don't know).";
         if (Fmt.Digits(m.Phone) < 7) return "Enter a contact number.";
@@ -71,6 +80,8 @@
             name = m.Name.Trim(), vehicle = m.Vehicle.Trim(),
             intercom = string.IsNullOrWhiteSpace(m.Intercom) ? null : m.Intercom.Trim(),
             blood_group = m.BloodGroup, phone = m.Phone.Trim(), emergency_phone = m.EmergencyPhone.Trim(),
+            email = string.IsNullOrWhiteSpace(m.Email) ? null : m.Email.Trim().ToLowerInvariant(),
+            club_role = admin ? "admin" : "member",
         };
         busy = true;
         try
@@ -79,7 +90,8 @@
             if (Existing is null) saved = await Db.InsertAsync<Rider>("riders", row);
             else
             {
-                await Db.UpdateAsync("riders", Existing.Id, new { row.name, row.vehicle, row.intercom, row.blood_group, row.phone, row.emergency_phone, updated_at = DateTime.UtcNow });
+                await Db.UpdateAsync("riders", Existing.Id, new { row.name, row.vehicle, row.intercom, row.blood_group, row.phone, row.emergency_phone, row.email, row.club_role, updated_at = DateTime.UtcNow });
+                m.Email = row.email; m.ClubRole = row.club_role;
                 saved = m;
             }
             m = new(); initialized = false;
